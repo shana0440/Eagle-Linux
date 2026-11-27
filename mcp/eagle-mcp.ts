@@ -107,8 +107,8 @@ const tools: Tool[] = [
     required: ["url"],
   },
   {
-    name: "move_items_to_trash", description: "Move items to Eagle's trash.", method: "POST", path: "/api/item/moveToTrash",
-    properties: { itemIds: texts("IDs of the items") }, required: ["itemIds"],
+    name: "move_items_to_trash", description: "Move items to Eagle's trash in the open library or a specified library.", method: "POST", path: "/api/item/moveToTrash",
+    properties: { itemIds: texts("IDs of the items"), libraryPath }, required: ["itemIds"],
   },
   {
     name: "refresh_item_thumbnail", description: "Regenerate an item's thumbnail and color palette.", method: "POST", path: "/api/item/refreshThumbnail",

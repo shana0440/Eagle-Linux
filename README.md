@@ -208,6 +208,8 @@ With other packages, run it from a checkout of this repository instead: `"comman
 
 If Eagle fell back to another port because `41595` was taken, set `"env": { "EAGLE_API_URL": "http://localhost:41597" }`.
 
+To trash items without switching libraries, pass the target `.library` directory as `libraryPath` to `move_items_to_trash`. Omit it to use the open library.
+
 ---
 
 ## ✨ Feature Matrix
