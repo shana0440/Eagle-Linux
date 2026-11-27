@@ -18485,9 +18485,50 @@ function initAPIServer () {
             });
         }
 
+        function trashItemsInClosedLibrary (library, ids) {
+            const imagesDir = path.join(library, 'images');
+            if (!fs.lstatSync(imagesDir).isDirectory()) throw `Library images directory does not exist.`;
+
+            const items = [...new Set(ids)].flatMap((id) => {
+                const entry = readLibraryItemMetadata(library, id);
+                return entry && !entry.item.isDeleted ? [entry] : [];
+            });
+            if (!items.length) return;
+
+            const mtimePath = path.join(library, 'mtime.json');
+            const mtimeStat = fs.lstatSync(mtimePath, { throwIfNoEntry: false });
+            let mtimes;
+            if (mtimeStat) {
+                if (!mtimeStat.isFile()) throw `Library modification index is invalid.`;
+                mtimes = JSON.parse(fs.readFileSync(mtimePath, 'utf8'));
+                if (!mtimes || typeof mtimes !== 'object' || Array.isArray(mtimes)) {
+                    throw `Library modification index is invalid.`;
+                }
+            }
+
+            const writeAtomic = require('write-file-atomic').sync;
+            const now = Date.now();
+            for (const { item, metadataPath } of items) {
+                item.isDeleted = true;
+                item.deletedTime = now;
+                item.lastModified = now;
+                writeAtomic(metadataPath, JSON.stringify(item));
+                if (mtimes) mtimes[item.id] = now;
+            }
+            if (mtimes) writeAtomic(mtimePath, JSON.stringify(mtimes));
+        }
+
         function moveItemsToTrash (params) {
             return new Promise((resolve, reject) => {
-                
+                const target = targetLibrary(params);
+                if (!Array.isArray(params.itemIds)) throw `Item IDs must be an array.`;
+                if (target.library && (!$bodyScope.libraryPath ||
+                    fs.realpathSync(target.library) !== fs.realpathSync($bodyScope.libraryPath))) {
+                    trashItemsInClosedLibrary(target.library, params.itemIds);
+                    resolve();
+                    return;
+                }
+
                 var ids = params.itemIds;
                 var items = [];
                 var now = Date.now();
@@ -18759,29 +18800,19 @@ function initAPIServer () {
             });
         }
 
-        async function getItemInfo (params) {
-            const id = params.id;
-            const target = targetLibrary(params);
-            if (!target.library) {
-                if (id && $bodyScope.itemMappings?.[id]) return $bodyScope.itemMappings[id];
-                throw `File does not exist.`;
-            }
-
+        function readLibraryItemMetadata (library, id) {
             if (typeof id !== 'string' || !/^(?:[a-z0-9_-]{13}|[a-z0-9_-]{36})$/i.test(id)) {
                 throw `Invalid item ID.`;
             }
-            const itemDir = path.join(target.library, 'images', `${id}.info`);
+            const itemDir = path.join(library, 'images', `${id}.info`);
             const metadataPath = path.join(itemDir, 'metadata.json');
             let rawMetadata;
             try {
-                if (!(await fs.promises.lstat(itemDir)).isDirectory() ||
-                    !(await fs.promises.lstat(metadataPath)).isFile()) {
-                    throw `File does not exist.`;
-                }
-                rawMetadata = await fs.promises.readFile(metadataPath, 'utf8');
+                if (!fs.lstatSync(itemDir).isDirectory() || !fs.lstatSync(metadataPath).isFile()) return;
+                rawMetadata = fs.readFileSync(metadataPath, 'utf8');
             }
             catch (err) {
-                if (err.code === 'ENOENT' || err.code === 'ENOTDIR') throw `File does not exist.`;
+                if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return;
                 throw err;
             }
 
@@ -18792,7 +18823,22 @@ function initAPIServer () {
             catch {
                 throw `Item metadata is incomplete or invalid.`;
             }
-            if (item?.id !== id || typeof item.name !== 'string' || !item.name ||
+            if (item?.id !== id) throw `Item metadata is incomplete or invalid.`;
+            return { item, itemDir, metadataPath };
+        }
+
+        async function getItemInfo (params) {
+            const id = params.id;
+            const target = targetLibrary(params);
+            if (!target.library) {
+                if (id && $bodyScope.itemMappings?.[id]) return $bodyScope.itemMappings[id];
+                throw `File does not exist.`;
+            }
+
+            const entry = readLibraryItemMetadata(target.library, id);
+            if (!entry) throw `File does not exist.`;
+            const { item, itemDir, metadataPath } = entry;
+            if (typeof item.name !== 'string' || !item.name ||
                 typeof item.ext !== 'string' || !item.ext || /[\\/\0]/.test(item.name + item.ext)) {
                 throw `Item metadata is incomplete or invalid.`;
             }
